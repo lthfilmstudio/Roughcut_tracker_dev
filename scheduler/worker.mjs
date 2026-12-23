@@ -17,7 +17,7 @@ async function github(route, token, body) {
     method: body ? 'POST' : 'GET',
     headers: { 'User-Agent': 'LTH-Roughcut-Daily', Accept: 'application/vnd.github+json',
       Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body), redirect: 'error'
+    body: JSON.stringify(body), redirect: 'manual'
   })
   if (!response.ok) throw Error('GitHub ' + route.split('/').pop() + ' HTTP ' + response.status)
   return response
