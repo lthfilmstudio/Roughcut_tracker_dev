@@ -217,19 +217,27 @@ def save_state(snapshot: dict, text: str) -> None:
 
 
 def fetch_all_scenes() -> list[dict]:
-    """撈所有 scenes + 帶上 episode + project 資訊。一次撈完不分頁（規模還很小）。"""
-    return supabase_get(
-        "scenes",
-        [
-            (
-                "select",
-                "id,scene_key,roughcut_length_secs,pages,status,"
-                "created_at,updated_at,episode_id,"
-                "episodes(ep_key,project_id,projects(id,name,type))",
-            ),
-            ("order", "scene_key.asc"),
-        ],
-    )
+    """撈所有 scenes + 帶上 episode + project 資訊。
+    Supabase 單次最多回 1000 筆，超過會靜默截斷，所以要分頁撈到空為止。"""
+    scenes: list[dict] = []
+    while True:
+        page = supabase_get(
+            "scenes",
+            [
+                (
+                    "select",
+                    "id,scene_key,roughcut_length_secs,pages,status,"
+                    "created_at,updated_at,episode_id,"
+                    "episodes(ep_key,project_id,projects(id,name,type))",
+                ),
+                ("order", "id.asc"),
+                ("limit", "1000"),
+                ("offset", str(len(scenes))),
+            ],
+        )
+        if not page:
+            return scenes
+        scenes.extend(page)
 
 
 def build_episode_totals(scenes: list[dict]) -> dict[str, dict]:
