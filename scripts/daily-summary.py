@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """每日剪輯日報：跟上次推播比，把有變動的專案/集數推到 Telegram。
 
-跑在 GitHub Actions cron（台北 23:38）。需要三個環境變數：
+由 Nalin 的 Mac（launchd）每晚台北 23:38 觸發 workflow_dispatch；
+GitHub 自己的 schedule 是備援，Mac 那輪推過就跳過。需要三個環境變數：
 - SUPABASE_SERVICE_ROLE_KEY（繞過 RLS 讀全部專案 + 讀寫 summary_state）
 - TELEGRAM_BOT_TOKEN
 - TELEGRAM_CHAT_ID
@@ -255,8 +256,23 @@ def build_episode_totals(scenes: list[dict]) -> dict[str, dict]:
     return dict(totals)
 
 
+def latest_slot(now: datetime) -> datetime:
+    """最近一個已經過去的台北 23:38（每日推播的時間點）。"""
+    now = now.astimezone(TAIPEI)
+    slot = now.replace(hour=23, minute=38, second=0, microsecond=0)
+    return slot if slot <= now else slot - timedelta(days=1)
+
+
 def main() -> None:
     last_push_at, prev_eps, prev_scenes = load_state()
+
+    now_taipei = datetime.now(TAIPEI)
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        slot = latest_slot(now_taipei)
+        if last_push_at >= slot:
+            print("[ok] already pushed for this slot; backup run skipped")
+            return
+        now_taipei = slot  # 備援晚到時，標題日期仍算前一晚那輪
     last_push_iso = last_push_at.isoformat()
 
     all_scenes = fetch_all_scenes()
@@ -355,7 +371,6 @@ def main() -> None:
             changed_ep_ids.add(ep_id)
 
     # 訊息標題
-    now_taipei = datetime.now(TAIPEI)
     weekday_zh = "一二三四五六日"[now_taipei.weekday()]
     date_label = now_taipei.strftime("%m-%d") + f"（{weekday_zh}）"
 

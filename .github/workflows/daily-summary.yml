@@ -1,14 +1,15 @@
 name: Daily Telegram Summary
 
 # 每天台北 23:38 把「跟上次推播比有變動」的內容推到 Telegram。
-# 23:38 Asia/Taipei = 15:38 UTC
-# 避開整 5/10 分鐘的 GitHub Actions schedule 高峰（會延後幾十分鐘到數小時）。
+# 主要觸發：Nalin 的 Mac launchd（~/.config/roughcut-daily/）跑 workflow_dispatch。
+# 下面的 schedule 是備援（01:08 Asia/Taipei = 17:08 UTC，GitHub 常再晚幾小時）：
+# Mac 那輪推過就跳過，沒推過才補發。
 #
 # 新版邏輯：跟 Supabase summary_state 表存的「上次推播快照」比 diff，
 # 不再依賴執行當下的時鐘日期。即使 cron 跨午夜延遲也不會算錯。
 on:
   schedule:
-    - cron: '38 15 * * *'
+    - cron: '8 17 * * *'
   workflow_dispatch:
 
 jobs:
