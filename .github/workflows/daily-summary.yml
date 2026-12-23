@@ -1,9 +1,9 @@
 name: Daily Telegram Summary
 
 # 每天台北 23:38 把「跟上次推播比有變動」的內容推到 Telegram。
-# 主要觸發：Nalin 的 Mac launchd（~/.config/roughcut-daily/）跑 workflow_dispatch。
+# 主要觸發：雲端排程跑 workflow_dispatch。
 # 下面的 schedule 是備援（01:08 Asia/Taipei = 17:08 UTC，GitHub 常再晚幾小時）：
-# Mac 那輪推過就跳過，沒推過才補發。
+# 同一輪推過就只補同步 Drive，沒推過才補發 Telegram。
 #
 # 新版邏輯：跟 Supabase summary_state 表存的「上次推播快照」比 diff，
 # 不再依賴執行當下的時鐘日期。即使 cron 跨午夜延遲也不會算錯。
@@ -11,20 +11,56 @@ on:
   schedule:
     - cron: '8 17 * * *'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: '僅跑模擬測試與 Drive 驗證，不發 Telegram'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roughcut-daily-summary
+  cancel-in-progress: false
 
 jobs:
   send:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
+      - name: Test daily summary with simulated data
+        run: python -m unittest discover -s tests -p 'test_daily_summary.py'
+
       - name: Send daily summary
+        if: ${{ !inputs.verify_only }}
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scripts/daily-summary.py
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Test private report rules
+        run: node --test tests/sync-drive.test.mjs
+
+      - name: Sync or verify private Drive report
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DRIVE_SERVICE_ACCOUNT: ${{ secrets.DRIVE_SERVICE_ACCOUNT }}
+          DRIVE_FILE_ID: ${{ secrets.DRIVE_FILE_ID }}
+          VERIFY_ONLY: ${{ inputs.verify_only && 'true' || 'false' }}
+        run: node scripts/sync-drive.mjs

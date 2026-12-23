@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """每日剪輯日報：跟上次推播比，把有變動的專案/集數推到 Telegram。
 
-由 Nalin 的 Mac（launchd）每晚台北 23:38 觸發 workflow_dispatch；
-GitHub 自己的 schedule 是備援，Mac 那輪推過就跳過。需要三個環境變數：
+雲端每晚台北 23:38 觸發 workflow_dispatch，GitHub schedule 備援。
+所有觸發都檢查同一時段是否已推播。需要三個環境變數：
 - SUPABASE_SERVICE_ROLE_KEY（繞過 RLS 讀全部專案 + 讀寫 summary_state）
 - TELEGRAM_BOT_TOKEN
 - TELEGRAM_CHAT_ID
@@ -75,8 +75,7 @@ def supabase_request(
                 return None
             return json.loads(raw)
     except urllib.error.HTTPError as e:
-        body_text = e.read().decode("utf-8", errors="replace")
-        print(f"[supabase] HTTP {e.code} on {method} {path}: {body_text}", file=sys.stderr)
+        print(f"[supabase] HTTP {e.code} on {method} {path}", file=sys.stderr)
         raise
 
 
@@ -161,7 +160,7 @@ def telegram_send(text: str) -> None:
     with urllib.request.urlopen(req, timeout=15) as resp:
         result = json.loads(resp.read())
         if not result.get("ok"):
-            print(f"[telegram] send failed: {result}", file=sys.stderr)
+            print("[telegram] send failed", file=sys.stderr)
             sys.exit(1)
 
 
@@ -266,13 +265,11 @@ def latest_slot(now: datetime) -> datetime:
 def main() -> None:
     last_push_at, prev_eps, prev_scenes = load_state()
 
-    now_taipei = datetime.now(TAIPEI)
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
-        slot = latest_slot(now_taipei)
-        if last_push_at >= slot:
-            print("[ok] already pushed for this slot; backup run skipped")
-            return
-        now_taipei = slot  # 備援晚到時，標題日期仍算前一晚那輪
+    # 手動觸發與備援都按最近一輪去重，跨午夜仍使用前一晚的標題。
+    now_taipei = latest_slot(datetime.now(TAIPEI))
+    if last_push_at >= now_taipei:
+        print("[ok] already pushed for this slot")
+        return
     last_push_iso = last_push_at.isoformat()
 
     all_scenes = fetch_all_scenes()
@@ -389,7 +386,7 @@ def main() -> None:
         text = f"📽 剪輯日報 {date_label}\n\n（自上次推播無變動）💤"
         telegram_send(text)
         save_state({"episodes": curr_ep_totals, "scenes": curr_scenes}, text)
-        print("[ok] no changes since last push; sent idle notice")
+        print("[ok] daily summary sent")
         return
 
     lines = [f"📽 剪輯日報 {date_label}", ""]
@@ -467,7 +464,7 @@ def main() -> None:
         text = f"📽 剪輯日報 {date_label}\n\n（自上次推播無變動）💤"
         telegram_send(text)
         save_state({"episodes": curr_ep_totals, "scenes": curr_scenes}, text)
-        print("[ok] all changes filtered out (no cut activity); sent idle notice")
+        print("[ok] daily summary sent")
         return
 
     # 總結行（保留）
@@ -479,13 +476,7 @@ def main() -> None:
     text = "\n".join(lines).rstrip()
     telegram_send(text)
     save_state({"episodes": curr_ep_totals, "scenes": curr_scenes}, text)
-    print(
-        f"[ok] sent diff summary: {displayed_projects} projects "
-        f"(new={sum(len(v) for v in new_by_proj.values())}, "
-        f"cut={sum(len(v) for v in cut_by_proj.values())}, "
-        f"adj={sum(len(v) for v in adjusted_by_proj.values())}), "
-        f"grand_delta={grand_delta_secs}s"
-    )
+    print("[ok] daily summary sent")
 
 
 if __name__ == "__main__":
