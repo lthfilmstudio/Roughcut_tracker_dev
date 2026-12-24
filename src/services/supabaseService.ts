@@ -326,10 +326,24 @@ export class SupabaseService implements DataService {
   // ============================================================
 
   async updateScene(
-    project: ProjectConfig, ep: string, rowIndex: number, scene: SceneRow,
+    project: ProjectConfig, ep: string, rowIndex: number, scene: SceneRow, previousKey: string,
   ): Promise<void> {
     const epId = await this.getEpisodeId(project.id, ep)
     const row = sceneRowToDb(scene, epId, rowIndex + 1)
+    if (row.scene_key !== previousKey.trim()) {
+      // 改場號要更新原本那筆；用新場號 upsert 會另存一場、舊的留著
+      if (!row.scene_key) throw new Error('場號不能空白')
+      const { data, error } = await this.client
+        .from('scenes')
+        .update(row)
+        .eq('episode_id', epId)
+        .eq('scene_key', previousKey)
+        .select('id')
+      if (error?.code === '23505') throw new Error(`場號「${row.scene_key}」已經存在`)
+      if (error) throw new Error(`updateScene: ${error.message}`)
+      if (!data?.length) throw new Error(`找不到原本的場次「${previousKey}」，請重新整理頁面`)
+      return
+    }
     const { error } = await this.client
       .from('scenes')
       .upsert(row, { onConflict: 'episode_id,scene_key' })

@@ -74,7 +74,7 @@ export default function EpisodeDetail({ episode, token, cache, onNavigate, onOpe
     try {
       const svc = getDataService(token)
       const cleaned = normalizeScene(autoFillRoughcutStatus(draft, scenes[i]))
-      await svc.updateScene(project, episode, i, cleaned)
+      await svc.updateScene(project, episode, i, cleaned, scenes[i].scene)
       const replaced = scenes.map((r, idx) => idx === i ? cleaned : r)
       const sorted = sortScenes(replaced)
       if (scenesOrderChanged(replaced, sorted)) {

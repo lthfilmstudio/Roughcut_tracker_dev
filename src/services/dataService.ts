@@ -44,7 +44,10 @@ export interface DataService {
 
   fetchEpisodesBatch(project: ProjectConfig, eps: string[]): Promise<Record<string, SceneRow[]>>
   fetchEpisode(project: ProjectConfig, ep: string): Promise<SceneRow[]>
-  updateScene(project: ProjectConfig, ep: string, rowIndex: number, scene: SceneRow): Promise<void>
+  // previousKey：這一場在資料庫裡目前的場號，改場號時靠它找到原本那筆
+  updateScene(
+    project: ProjectConfig, ep: string, rowIndex: number, scene: SceneRow, previousKey: string,
+  ): Promise<void>
   appendScene(project: ProjectConfig, ep: string, scene: SceneRow): Promise<void>
   batchUpdateScenes(
     project: ProjectConfig,

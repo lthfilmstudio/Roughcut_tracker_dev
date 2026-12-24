@@ -81,7 +81,7 @@ export default function QuickPage({ token, cache, onExit, exitLabel = '← 返�
       const svc = getDataService(token)
       const prev = cache.scenes?.[currentEp]?.[rowIndex]
       const cleaned = normalizeScene(autoFillRoughcutStatus(scene, prev))
-      await svc.updateScene(project, currentEp, rowIndex, cleaned)
+      await svc.updateScene(project, currentEp, rowIndex, cleaned, prev?.scene ?? cleaned.scene)
       const currentList = cache.scenes?.[currentEp] ?? []
       const replaced = currentList.map((r, i) => i === rowIndex ? cleaned : r)
       const sorted = sortScenes(replaced)

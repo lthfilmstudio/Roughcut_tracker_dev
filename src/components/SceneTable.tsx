@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SceneRow } from '../types'
 import { formatRoughcutLength, formatDate, todayYMD } from '../lib/stats'
 import { saveBeforeSceneSwitch } from '../lib/sceneEditSwitch'
+import { sortScenes } from '../lib/sceneSort'
 import { rangeKeys } from '../lib/selectionRange'
 import { buildBatchUpdatePlan } from '../lib/batchSceneUpdate'
 import type { BatchScenePatch, BatchUpdateSettings } from '../lib/batchSceneUpdate'
@@ -119,6 +120,7 @@ export default function SceneTable({
   const focusLengthOnEditRef = useRef(false)
   const autoSaveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true))
   const lastQueuedDraftKeyRef = useRef('')
+  const closedEditsRef = useRef(0)
   const lastSelectedKeyRef = useRef<string | null>(null)
 
   useEffect(() => { draftRef.current = draft }, [draft])
@@ -200,10 +202,9 @@ export default function SceneTable({
     }
     document.addEventListener('mousedown', onAnyMouseDown)
     return () => document.removeEventListener('mousedown', onAnyMouseDown)
-  }, [editRow, isMobile])
+  }, [editRow, isMobile, scenes])
 
-  function openEdit(i: number, opts: { focusLength?: boolean } = {}) {
-    const base = scenes[i]
+  function openEdit(i: number, opts: { focusLength?: boolean } = {}, base: SceneRow = scenes[i]) {
     const nextDraft = { ...base, roughcutDate: base.roughcutDate || todayYMD() }
     editRowRef.current = i
     draftRef.current = nextDraft
@@ -221,10 +222,14 @@ export default function SceneTable({
     const canSwitch = await saveBeforeSceneSwitch(
       current,
       i,
-      (rowIndex, currentDraft) => queueAutoSave(rowIndex, currentDraft),
+      (rowIndex, currentDraft) => queueAutoSave(rowIndex, currentDraft, { close: true }),
     )
     if (!canSwitch) return
-    openEdit(i, opts)
+    // 剛存的那場若改了場號，清單會重排，要用重排後的位置開啟
+    const rows = current && current.rowIndex !== i && current.draft.scene !== scenes[current.rowIndex].scene
+      ? sortScenes(scenes.map((r, idx) => idx === current.rowIndex ? current.draft : r))
+      : scenes
+    openEdit(rows.indexOf(scenes[i]), opts, scenes[i])
   }
 
   function cancelEdit() {
@@ -242,6 +247,7 @@ export default function SceneTable({
     try {
       await onUpdateScene(i, currentDraft)
       if (opts.close !== false) {
+        closedEditsRef.current += 1
         if (editRowRef.current === i) {
           editRowRef.current = null
           draftRef.current = null
@@ -271,12 +277,17 @@ export default function SceneTable({
     return next
   }
 
-  function queueAutoSave(i: number, nextDraft: SceneRow, opts: { close?: boolean } = {}) {
+  function queueAutoSave(i: number, draftToSave: SceneRow, opts: { close?: boolean } = {}) {
     const close = opts.close === true
+    // 改場號會讓清單重排，所以編輯中的自動儲存先沿用原場號，結束編輯時才寫入新場號
+    const nextDraft = close ? draftToSave : { ...draftToSave, scene: scenes[i].scene }
+    const closedEdits = closedEditsRef.current
     const nextKey = `${close ? 'close' : 'stay'}:${i}:${JSON.stringify(nextDraft)}`
     if (lastQueuedDraftKeyRef.current === nextKey) return autoSaveQueueRef.current
     lastQueuedDraftKeyRef.current = nextKey
     const run = async () => {
+      // 點到外面時 mousedown 會先存檔關閉，之後 blur／雙擊又各排一次；編輯已關閉就不再寫
+      if (closedEditsRef.current !== closedEdits) return true
       const saved = await saveEdit(i, { close, nextDraft })
       // A failed draft must be retryable without requiring another edit.
       if (!saved && lastQueuedDraftKeyRef.current === nextKey) lastQueuedDraftKeyRef.current = ''
